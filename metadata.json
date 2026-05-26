@@ -1,0 +1,6 @@
+{
+  "name": "YouTube Thumbnail & Metadata Designer",
+  "description": "Create high-CTR YouTube thumbnails, SEO descriptions, hashtags, tags, and custom video titles all at once with full guidelines compliance!",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
