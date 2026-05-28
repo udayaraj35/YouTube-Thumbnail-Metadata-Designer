@@ -7,6 +7,7 @@ import com.example.api.callGeminiApi
 import com.example.data.SavedThumbnail
 import com.example.data.SocialAccount
 import com.example.data.ThumbnailDatabase
+import com.example.data.UserAccount
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,89 @@ class ThumbnailViewModel(application: Application) : AndroidViewModel(applicatio
     private val db = ThumbnailDatabase.getDatabase(application)
     private val dao = db.thumbnailDao()
     private val socialDao = db.socialAccountDao()
+    private val userDao = db.userAccountDao()
+
+    // Authentication session state flows
+    val loggedInUser = MutableStateFlow<UserAccount?>(null)
+    val authError = MutableStateFlow<String?>(null)
+    val authLoading = MutableStateFlow(false)
+
+    // A function to register a user
+    fun registerUser(email: String, passwordPlain: String, fullName: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            authLoading.value = true
+            authError.value = null
+            try {
+                val existing = userDao.getUserByEmail(email)
+                if (existing != null) {
+                    authError.value = "An account with this email already exists."
+                } else {
+                    val newUser = UserAccount(email = email, passwordPlain = passwordPlain, fullName = fullName)
+                    userDao.insertUser(newUser)
+                    loggedInUser.value = newUser
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                authError.value = e.localizedMessage ?: "Failed to register"
+            } finally {
+                authLoading.value = false
+            }
+        }
+    }
+
+    // A function to login a user
+    fun loginUser(email: String, passwordPlain: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            authLoading.value = true
+            authError.value = null
+            try {
+                val user = userDao.getUserByEmail(email)
+                if (user == null) {
+                    authError.value = "No account found with this email."
+                } else if (user.passwordPlain != passwordPlain) {
+                    authError.value = "Incorrect password. Please try again."
+                } else {
+                    loggedInUser.value = user
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                authError.value = e.localizedMessage ?: "Failed to log in"
+            } finally {
+                authLoading.value = false
+            }
+        }
+    }
+
+    fun logoutUser() {
+        loggedInUser.value = null
+    }
+
+    fun bypassLoginBiometrically(onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            authLoading.value = true
+            authError.value = null
+            try {
+                val email = "udayarajkhanal21@gmail.com"
+                val existing = userDao.getUserByEmail(email)
+                if (existing == null) {
+                    val defaultUser = UserAccount(
+                        email = email,
+                        passwordPlain = "1234",
+                        fullName = "NepStudio Pro Creator"
+                    )
+                    userDao.insertUser(defaultUser)
+                    loggedInUser.value = defaultUser
+                } else {
+                    loggedInUser.value = existing
+                }
+                onSuccess()
+            } catch (e: Exception) {
+                authError.value = "Failed to bypass: ${e.localizedMessage}"
+            } finally {
+                authLoading.value = false
+            }
+        }
+    }
 
     // Configurable channel name and video format sizes
     val channelName = MutableStateFlow("@UdayaTech")
@@ -189,10 +273,30 @@ class ThumbnailViewModel(application: Application) : AndroidViewModel(applicatio
     val compiledPrompt: StateFlow<String> = _compiledPrompt.asStateFlow()
 
     // Layout Canvas parameters
+    val canvasElements = MutableStateFlow<List<com.example.model.CanvasElement>>(emptyList())
+    
+    fun updateCanvasElement(element: com.example.model.CanvasElement) {
+        val currentList = canvasElements.value.toMutableList()
+        val index = currentList.indexOfFirst { it.id == element.id }
+        if (index != -1) {
+            currentList[index] = element
+        } else {
+            currentList.add(element)
+        }
+        canvasElements.value = currentList
+    }
+
+    fun removeCanvasElement(id: String) {
+        canvasElements.value = canvasElements.value.filter { it.id != id }
+    }
+
     val canvasBgIndex = MutableStateFlow(0) // 0: Dark Velvet, 1: Royal Blue, 2: Sunset Glow, 3: Slate Charcoal
     val canvasOverlayIndex = MutableStateFlow(0) // 0: None, 1: Glowing Sparkles, 2: Floating Circles, 3: Digital Grid, 4: Lens Flare
     val canvasTextShadow = MutableStateFlow(true)
     val canvasAccentColor = MutableStateFlow("Neon Red") // Neon Red, Neon Yellow, Clean White
+    val canvasSideAccentIndex = MutableStateFlow(0) // 0: None, 1: Tech Lines, 2: Cyber Borders, 3: Painted Edge
+    
+    val selectedElementId = MutableStateFlow<String?>(null)
 
     // Advanced typography states requested by user
     val canvasFontName = MutableStateFlow("Modern Sans") // Modern Sans, Impact Bold, Futuristic Tech, Playful Serif
@@ -491,7 +595,7 @@ class ThumbnailViewModel(application: Application) : AndroidViewModel(applicatio
                 backgroundStyle = bgStyle.value,
                 mood = mood.value,
                 compiledPrompt = _compiledPrompt.value,
-                nepaliCta = "यदि तपाईंलाई यो गीत मनपर्‍यो भने Like, Comment s Share गर्नुहोला!",
+                nepaliCta = "If you loved these vibes, please Like, Comment, and Share!",
                 englishCta = "If you enjoyed this tune, please Like, Comment, and Subscribe!"
             )
             dao.insert(savedDraft)

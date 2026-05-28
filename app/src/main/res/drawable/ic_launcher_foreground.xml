@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/yt_metadata_designer_logo_1779440900703"
+        android:drawable="@drawable/nepstudio_logo_1779785620860"
         android:gravity="center" />
 </layer-list>

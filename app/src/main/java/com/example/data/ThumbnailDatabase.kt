@@ -59,10 +59,28 @@ interface SocialAccountDao {
     suspend fun delete(account: SocialAccount)
 }
 
-@Database(entities = [SavedThumbnail::class, SocialAccount::class], version = 2, exportSchema = false)
+@Entity(tableName = "user_accounts")
+data class UserAccount(
+    @PrimaryKey val email: String,
+    val passwordPlain: String,
+    val fullName: String = "",
+    val lastLogin: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface UserAccountDao {
+    @Query("SELECT * FROM user_accounts WHERE email = :email LIMIT 1")
+    suspend fun getUserByEmail(email: String): UserAccount?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUser(user: UserAccount)
+}
+
+@Database(entities = [SavedThumbnail::class, SocialAccount::class, UserAccount::class], version = 3, exportSchema = false)
 abstract class ThumbnailDatabase : RoomDatabase() {
     abstract fun thumbnailDao(): ThumbnailDao
     abstract fun socialAccountDao(): SocialAccountDao
+    abstract fun userAccountDao(): UserAccountDao
 
     companion object {
         @Volatile

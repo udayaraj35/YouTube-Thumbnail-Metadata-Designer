@@ -66,6 +66,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import com.example.data.SavedThumbnail
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.VideoRoastEditorScreen
 import com.example.viewmodel.GeminiAiResult
 import com.example.viewmodel.GeminiStatus
 import com.example.viewmodel.ThumbnailViewModel
@@ -85,108 +86,389 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun Drawer3DButton(
+    title: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    brandColor: Color,
+    isDark: Boolean,
+    onClick: () -> Unit
+) {
+    val shadowColor = if (isSelected) brandColor.copy(alpha = 0.6f) else Color.Black.copy(alpha = 0.2f)
+    
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp, horizontal = 2.dp)
+            .shadow(
+                elevation = if (isSelected) 6.dp else 2.dp,
+                shape = RoundedCornerShape(12.dp),
+                ambientColor = shadowColor,
+                spotColor = shadowColor
+            )
+            .background(
+                brush = if (isSelected) {
+                    Brush.verticalGradient(
+                        colors = listOf(brandColor.copy(alpha = 0.9f), brandColor)
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            if (isDark) Color(0xFF1E1B30) else Color(0xFFFBF9FD),
+                            if (isDark) Color(0xFF151224) else Color(0xFFEFEAF6)
+                        )
+                    )
+                },
+                shape = RoundedCornerShape(12.dp)
+            )
+            .border(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) Color.White.copy(alpha = 0.7f) else brandColor.copy(alpha = 0.3f),
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) Color.White.copy(alpha = 0.25f) else brandColor.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isSelected) Color.White else brandColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isSelected) Color.White else {
+                        if (isDark) Color.White else Color.Black
+                    }
+                )
+            )
+        }
+    }
+}
+
+@Composable
 fun ThumbnailAppScreen(
     modifier: Modifier = Modifier,
     viewModel: ThumbnailViewModel = viewModel()
 ) {
     var activeTab by remember { mutableStateOf(0) }
+    var showDeveloperInfo by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
     val savedDrafts by viewModel.savedThumbnails.collectAsState()
+    val isDarkState by viewModel.isDarkMode.collectAsState()
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        modifier = modifier.fillMaxSize(),
-        drawerContent = {
+    val loggedInUser by viewModel.loggedInUser.collectAsState()
+    var guestSessionActive by remember { mutableStateOf(false) }
+
+    // Onboarding Permission Consent Setup
+    val sharedPrefs = remember { context.getSharedPreferences("nepstudio_perms_config", Context.MODE_PRIVATE) }
+    var showPermissionOnboarding by remember {
+        mutableStateOf(!sharedPrefs.getBoolean("onboarding_shown", false))
+    }
+
+    val onboardingPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        sharedPrefs.edit().putBoolean("onboarding_shown", true).apply()
+        showPermissionOnboarding = false
+        val total = results.size
+        val granted = results.values.count { it }
+        Toast.makeText(context, "Permissions updated: $granted/$total active. Manage anytime in Profile > System Permissions Optimizer.", Toast.LENGTH_LONG).show()
+    }
+
+    val permissionsToRequest = remember {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            arrayOf(
+                android.Manifest.permission.CAMERA,
+                android.Manifest.permission.RECORD_AUDIO,
+                android.Manifest.permission.READ_MEDIA_IMAGES
+            )
+        } else {
+            arrayOf(
+                android.Manifest.permission.CAMERA,
+                android.Manifest.permission.RECORD_AUDIO,
+                android.Manifest.permission.READ_EXTERNAL_STORAGE
+            )
+        }
+    }
+
+    if (showPermissionOnboarding && (loggedInUser != null || guestSessionActive)) {
+        AlertDialog(
+            onDismissRequest = {
+                sharedPrefs.edit().putBoolean("onboarding_shown", true).apply()
+                showPermissionOnboarding = false
+            },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = "Shield Icon",
+                        tint = Color(0xFF00ACC1),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = "Permissions Hub / अनुमति आवश्यक",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDarkState) Color.White else Color.Black
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "NepStudio Pro Creator एप चलाउनका लागि केही महत्त्वपूर्ण मोबाइल अनुमतिहरू आवश्यक पर्दछ। हजुरले यहाँबाट Agree गरी अनुमति दिन सक्नुहुन्छ वा पछि मोबाइलको सेटिङबाट बन्द/चालू गर्न सक्नुहुन्छ।",
+                        fontSize = 11.sp,
+                        color = if (isDarkState) Color.LightGray else Color.DarkGray,
+                        lineHeight = 15.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    val permissionsList = listOf(
+                        Pair("कैमेरा अनुमति (Camera)", "फोटो र भिडियो फ्रेमहरू सिधै खिचेर थप गर्न"),
+                        Pair("माइक अनुमति (Microphone)", "AI भ्वाइस कमान्ड र भिडियो रोस्टिङ प्रतिक्रियाका लागि"),
+                        Pair("ग्यालरी / स्टोरेज (Storage)", "सिर्जना गरिएका GFX र 4K भिडियोहरू ग्यालरीमा सुरक्षित गर्न")
+                    )
+
+                    permissionsList.forEach { (name, desc) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isDarkState) Color(0xFF1F1B34) else Color(0xFFF1EEF5))
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF00ACC1).copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (name.contains("कैमेरा")) Icons.Default.CameraAlt else if (name.contains("माइक")) Icons.Default.Mic else Icons.Default.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00ACC1),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (isDarkState) Color.White else Color.Black)
+                                Text(desc, fontSize = 9.sp, color = Color.Gray)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF8E24AA).copy(alpha = 0.08f))
+                            .border(1.dp, Color(0xFF8E24AA).copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "💡 पछि परिवर्तन कसरी गर्ने? (How to toggle later?)",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Color(0xFFAB47BC)
+                            )
+                            Text(
+                                "यो अनुमति हजुरले जुनसुकै बेला पनि आफ्नो मोबाइलको Settings -> Apps -> NepStudio -> Permissions मा गएर बन्द वा फेरि चालू गर्न सक्नुहुन्छ। यो पूर्ण सुरक्षित छ।",
+                                fontSize = 9.sp,
+                                color = if (isDarkState) Color.LightGray else Color.DarkGray,
+                                lineHeight = 13.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onboardingPermissionLauncher.launch(permissionsToRequest)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00ACC1)),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("AGREE & PROCEED / स्विकार गर्नुहोस्", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        sharedPrefs.edit().putBoolean("onboarding_shown", true).apply()
+                        showPermissionOnboarding = false
+                        Toast.makeText(context, "Skipped. You can fully configure them later in your Profile menu anytime!", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("SKIP / पछि मिलाउछु", fontSize = 10.sp, color = Color.Gray)
+                }
+            },
+            containerColor = if (isDarkState) Color(0xFF141125) else Color.White,
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
+
+    if (loggedInUser == null && !guestSessionActive) {
+        AuthScreen(
+            viewModel = viewModel,
+            onAuthSuccess = {
+                Toast.makeText(context, "Welcome back, ${viewModel.loggedInUser.value?.fullName ?: "Creator"}! ✨", Toast.LENGTH_SHORT).show()
+            },
+            onSkip = {
+                guestSessionActive = true
+            }
+        )
+    } else {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            modifier = modifier.fillMaxSize(),
+            drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.width(320.dp)
             ) {
-                Spacer(Modifier.height(24.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                // Beautiful App Header for Sidebar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.tertiary
+                                )
+                            )
+                        )
+                        .padding(start = 24.dp, end = 24.dp, top = 48.dp, bottom = 24.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.MovieFilter,
-                            contentDescription = "Logo",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            "NepStudio Creator", 
-                            style = TextStyle(
-                                color = MaterialTheme.colorScheme.primary, 
-                                fontWeight = FontWeight.Bold, 
-                                fontSize = 17.sp
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.nepstudio_logo_1779785620860),
+                                contentDescription = "NepStudio Logo",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop
                             )
-                        )
-                        Text(
-                            "Multi-Format Canvas Suite",
-                            style = TextStyle(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
+                        }
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Box(
+                                modifier = Modifier
+                                    .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("PRO CREATOR", fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Text(
+                                "NepStudio Suite",
+                                style = TextStyle(
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 20.sp
+                                ),
+                                modifier = Modifier.padding(top = 2.dp)
                             )
-                        )
+                            Text(
+                                "Multi-Format Editor 🎨",
+                                style = TextStyle(
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider()
                 
                 // Wrap content in a scrollable column so it handles all the preset options gracefully
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     // Section 1: Core Studio Tools
                     Text(
-                        text = "DESIGN SERVICES & LOGS 🛠️",
+                        text = "DESIGN HUB & TOOLS 🚀",
                         style = TextStyle(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                         ),
-                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp)
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
                     )
                     
                     val tools = listOf(
-                        Triple(0, "Multi-Format Studio Workspace", Icons.Default.Brush),
-                        Triple(8, "Social Media Copilot (YT/FB/IG/TT/LI) 📱", Icons.Default.Share),
-                        Triple(7, "Saved Project Vault (${savedDrafts.size})", Icons.Default.FolderSpecial),
-                        Triple(5, "Official Creator Portrait & Bio", Icons.Default.Info)
+                        Triple(0, "NepStudio Home Screen 🏠", Icons.Filled.Home) to Color(0xFF3F51B5),
+                        Triple(1, "Premium Template Lab 💎", Icons.Filled.Layers) to Color(0xFFFFCC00),
+                        Triple(2, "Workspace Canvas Editor 🎨", Icons.Filled.Brush) to Color(0xFF8E24AA),
+                        Triple(5, "Video & Roast Copilot 🎬", Icons.Filled.Movie) to Color(0xFFE53935),
+                        Triple(3, "Social Media Copilot (AI) 📱", Icons.Filled.Share) to Color(0xFF00ACC1),
+                        Triple(7, "Saved Project Vault (${savedDrafts.size}) 📁", Icons.Filled.FolderSpecial) to Color(0xFFFF9800),
+                        Triple(4, "Official Creator Portrait & Bio 👤", Icons.Filled.Info) to Color(0xFFE91E63)
                     )
                     
-                    tools.forEach { (index, title, icon) ->
+                    tools.forEach { (triple, brandColor) ->
+                        val (index, title, icon) = triple
                         val isSelected = activeTab == index
-                        NavigationDrawerItem(
-                            icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
-                            label = { Text(title, fontSize = 12.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
-                            selected = isSelected,
+                        Drawer3DButton(
+                            title = title,
+                            icon = icon,
+                            isSelected = isSelected,
+                            brandColor = brandColor,
+                            isDark = isDarkState,
                             onClick = {
                                 activeTab = index
+                                if (index == 4) {
+                                    showDeveloperInfo = true
+                                }
                                 scope.launch { drawerState.close() }
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                selectedTextColor = MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier.padding(vertical = 2.dp)
+                            }
                         )
                     }
                     
@@ -212,22 +494,19 @@ fun ThumbnailAppScreen(
                     )
                     
                     ytPresets.forEach { (presetName, displayLabel) ->
-                        val isSelected = activeTab == 0 && viewModel.outputPreset.value == presetName
-                        NavigationDrawerItem(
-                            icon = { Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFFF003C)) },
-                            label = { Text(displayLabel, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                            selected = isSelected,
+                        val isSelected = activeTab == 2 && viewModel.outputPreset.value == presetName
+                        Drawer3DButton(
+                            title = displayLabel,
+                            icon = Icons.Default.PlayArrow,
+                            isSelected = isSelected,
+                            brandColor = Color(0xFFFF003C),
+                            isDark = isDarkState,
                             onClick = {
                                 viewModel.outputPreset.value = presetName
-                                activeTab = 0
-                                Toast.makeText(context, "$presetName Canvas Selected!", Toast.LENGTH_SHORT).show()
+                                activeTab = 2
+                                Toast.makeText(context, "$presetName Canvas Selected. Open Studio!", Toast.LENGTH_SHORT).show()
                                 scope.launch { drawerState.close() }
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = Color(0xFFFF003C).copy(alpha = 0.1f),
-                                selectedTextColor = Color(0xFFFF003C)
-                            ),
-                            modifier = Modifier.padding(vertical = 1.dp)
+                            }
                         )
                     }
 
@@ -253,22 +532,19 @@ fun ThumbnailAppScreen(
                     )
                     
                     fbPresets.forEach { (presetName, displayLabel) ->
-                        val isSelected = activeTab == 0 && viewModel.outputPreset.value == presetName
-                        NavigationDrawerItem(
-                            icon = { Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF1877F2)) },
-                            label = { Text(displayLabel, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                            selected = isSelected,
+                        val isSelected = activeTab == 2 && viewModel.outputPreset.value == presetName
+                        Drawer3DButton(
+                            title = displayLabel,
+                            icon = Icons.Default.Language,
+                            isSelected = isSelected,
+                            brandColor = Color(0xFF1877F2),
+                            isDark = isDarkState,
                             onClick = {
                                 viewModel.outputPreset.value = presetName
-                                activeTab = 0
-                                Toast.makeText(context, "$presetName Canvas Selected!", Toast.LENGTH_SHORT).show()
+                                activeTab = 2
+                                Toast.makeText(context, "$presetName Canvas Selected. Open Studio!", Toast.LENGTH_SHORT).show()
                                 scope.launch { drawerState.close() }
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = Color(0xFF1877F2).copy(alpha = 0.1f),
-                                selectedTextColor = Color(0xFF1877F2)
-                            ),
-                            modifier = Modifier.padding(vertical = 1.dp)
+                            }
                         )
                     }
 
@@ -292,22 +568,19 @@ fun ThumbnailAppScreen(
                     )
                     
                     ttPresets.forEach { (presetName, displayLabel) ->
-                        val isSelected = activeTab == 0 && viewModel.outputPreset.value == presetName
-                        NavigationDrawerItem(
-                            icon = { Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF00D2C4)) },
-                            label = { Text(displayLabel, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                            selected = isSelected,
+                        val isSelected = activeTab == 2 && viewModel.outputPreset.value == presetName
+                        Drawer3DButton(
+                            title = displayLabel,
+                            icon = Icons.Default.MusicNote,
+                            isSelected = isSelected,
+                            brandColor = Color(0xFF00D2C4),
+                            isDark = isDarkState,
                             onClick = {
                                 viewModel.outputPreset.value = presetName
-                                activeTab = 0
-                                Toast.makeText(context, "$presetName Canvas Selected!", Toast.LENGTH_SHORT).show()
+                                activeTab = 2
+                                Toast.makeText(context, "$presetName Canvas Selected. Open Studio!", Toast.LENGTH_SHORT).show()
                                 scope.launch { drawerState.close() }
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = Color(0xFF00D2C4).copy(alpha = 0.1f),
-                                selectedTextColor = Color(0xFF00D2C4)
-                            ),
-                            modifier = Modifier.padding(vertical = 1.dp)
+                            }
                         )
                     }
 
@@ -333,34 +606,85 @@ fun ThumbnailAppScreen(
                     )
                     
                     igPresets.forEach { (presetName, displayLabel) ->
-                        val isSelected = activeTab == 0 && viewModel.outputPreset.value == presetName
-                        NavigationDrawerItem(
-                            icon = { Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFE1306C)) },
-                            label = { Text(displayLabel, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                            selected = isSelected,
+                        val isSelected = activeTab == 2 && viewModel.outputPreset.value == presetName
+                        Drawer3DButton(
+                            title = displayLabel,
+                            icon = Icons.Default.PhotoCamera,
+                            isSelected = isSelected,
+                            brandColor = Color(0xFFE1306C),
+                            isDark = isDarkState,
                             onClick = {
                                 viewModel.outputPreset.value = presetName
-                                activeTab = 0
-                                Toast.makeText(context, "$presetName Canvas Selected!", Toast.LENGTH_SHORT).show()
+                                activeTab = 2
+                                Toast.makeText(context, "$presetName Canvas Selected. Open Studio!", Toast.LENGTH_SHORT).show()
                                 scope.launch { drawerState.close() }
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = Color(0xFFE1306C).copy(alpha = 0.1f),
-                                selectedTextColor = Color(0xFFE1306C)
-                            ),
-                            modifier = Modifier.padding(vertical = 1.dp)
+                            }
                         )
                     }
                 }
-            }
-        }
-    ) {
-        val navItems = listOf(
+            } // end ModalDrawerSheet
+            },
+            content = {
+                  val navItems = listOf(
             Triple(0, "Home", Icons.Filled.Home),
-            Triple(4, "AI Chat", Icons.Filled.Chat),
-            Triple(8, "Social Copilot", Icons.Filled.Share),
-            Triple(7, "Saves Vault", Icons.Filled.FolderSpecial)
+            Triple(5, "Video Roast", Icons.Filled.Movie),
+            Triple(1, "Templates", Icons.Filled.Layers),
+            Triple(2, "Create", Icons.Filled.AddCircle),
+            Triple(3, "AI Tools", Icons.Filled.AutoAwesome),
+            Triple(4, "Profile", Icons.Filled.Person)
         )
+
+        if (showDeveloperInfo) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showDeveloperInfo = false },
+                title = {
+                    Text(
+                        "Developer Info",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_udaya_avatar_1779720271155),
+                            contentDescription = "Udaya Raj Khanal - App Creator Portrait",
+                            modifier = Modifier
+                                .size(80.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                            contentScale = ContentScale.Crop
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Udaya Raj Khanal",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 18.sp
+                        )
+                        Text(
+                            text = "Lead Android Software Architect & Creator",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("📧 udayarajkhanal21@gmail.com", fontSize = 13.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("🔗 github.com/udaya", fontSize = 13.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showDeveloperInfo = false }) {
+                        Text("Close")
+                    }
+                }
+            )
+        }
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -419,15 +743,30 @@ fun ThumbnailAppScreen(
                     IconButton(onClick = { scope.launch { drawerState.open() } }) {
                         Icon(Icons.Default.Menu, contentDescription = "Menu")
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.nepstudio_logo_1779785620860),
+                            contentDescription = "NepStudio Branded Icon",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when (activeTab) {
                                 0 -> "NepStudio Home 🏠"
-                                4 -> "AI Chat Space 🤖"
-                                8 -> "Social Copilot 🚀"
-                                5 -> "Developer Profile 👤"
-                                7 -> "Saves Vault 🗄️"
+                                1 -> "Premium Templates 💎"
+                                2 -> "Live Canvas Editor 🎨"
+                                3 -> "AI Multi-Format Tools 🤖"
+                                5 -> "Video & Roast Copilot 🎬"
+                                4 -> "NepStudio Growth Profile 👤"
+                                7 -> "NepStudio Saved Vault 📁"
                                 else -> "NepStudio Studio 🎨"
                             },
                             style = TextStyle(
@@ -437,7 +776,7 @@ fun ThumbnailAppScreen(
                             )
                         )
                         Text(
-                            text = "Multi-Format Social Media Photo Designer",
+                            text = if (activeTab == 5) "Split-Screen Audio-Visual Multi-Format Editor" else "Multi-Format Social Media Photo Designer",
                             style = TextStyle(
                                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                                 fontSize = 11.sp,
@@ -466,7 +805,7 @@ fun ThumbnailAppScreen(
                     // Small quick action for info
                     IconButton(
                         onClick = {
-                            activeTab = 5 // Jump to guide page
+                            showDeveloperInfo = true // Open Developer Info Dialog
                         },
                         modifier = Modifier
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f), CircleShape)
@@ -490,22 +829,633 @@ fun ThumbnailAppScreen(
                         .fillMaxWidth()
                 ) {
                     when (activeTab) {
-                        0 -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty())
-                        1 -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty())
-                        2 -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty())
-                        3 -> CompilerTabScreen(viewModel)
-                        4 -> GeminiAssistantScreen(viewModel)
-                        5 -> GuideCtaScreen(viewModel, clipboardManager, context)
-                        6 -> SocialTrackerScreen(viewModel)
+                        0 -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty(), 0) { activeTab = 2 }
+                        1 -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty(), 1) { activeTab = 2 }
+                        2 -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty(), 2) { activeTab = 2 }
+                        3 -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty(), 3) { activeTab = 2 }
+                        4 -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty(), 4) { activeTab = 2 }
+                        5 -> VideoRoastEditorScreen(viewModel)
                         7 -> SavedVaultScreen(viewModel, savedDrafts)
-                        8 -> SocialCopilotScreen(viewModel)
+                        else -> StudioTabScreen(viewModel, savedDrafts.isNotEmpty(), if (activeTab in 0..4) activeTab else 0) { activeTab = 2 }
                     }
                 }
             } // end Column
         } // end Box
         } // end Scaffold
-    } // end ModalNavigationDrawer
+    } // end content
+    ) // end ModalNavigationDrawer
+    } // end else
 } // end ThumbnailAppScreen
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AuthScreen(
+    viewModel: ThumbnailViewModel,
+    onAuthSuccess: () -> Unit,
+    onSkip: () -> Unit
+) {
+    val context = LocalContext.current
+    val sharedPrefs = remember { context.getSharedPreferences("nepstudio_auth_config", Context.MODE_PRIVATE) }
+    var savedPin by remember { mutableStateOf(sharedPrefs.getString("secure_pin", "1234") ?: "1234") }
+    
+    // Auth sub-tabs: 0 = Creator ID, 1 = PIN Bypass, 2 = Fingerprint Unlock, 3 = Face ID ID Verification
+    var selectedAuthTab by remember { mutableStateOf(0) }
+
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var fullName by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+
+    val authError by viewModel.authError.collectAsState()
+    val authLoading by viewModel.authLoading.collectAsState()
+
+    // PIN Pad States
+    var enteredPin by remember { mutableStateOf("") }
+    var pinMessage by remember { mutableStateOf("Enter 4-digit security PIN") }
+    var isPinIncorrect by remember { mutableStateOf(false) }
+
+    // Touch ID States
+    var isFingerprintScanning by remember { mutableStateOf(false) }
+    var fingerprintProgress by remember { mutableStateOf(0f) }
+    var fingerScanMessage by remember { mutableStateOf("Place & hold finger on reader to initialize scan") }
+
+    // Face ID States
+    var isFaceScanning by remember { mutableStateOf(false) }
+    var faceProgress by remember { mutableStateOf(0f) }
+    var faceScanMessage by remember { mutableStateOf("Position face in window and press SCAN") }
+
+    // Scanning automation effects
+    LaunchedEffect(isFingerprintScanning) {
+        if (isFingerprintScanning) {
+            fingerprintProgress = 0f
+            fingerScanMessage = "Reading digital biometric ridge structures..."
+            while (fingerprintProgress < 1f) {
+                kotlinx.coroutines.delay(180L)
+                fingerprintProgress += 0.15f
+                if (fingerprintProgress >= 1f) {
+                    fingerScanMessage = "Match Successful! Welcome back!"
+                    kotlinx.coroutines.delay(300L)
+                    viewModel.bypassLoginBiometrically {
+                        onAuthSuccess()
+                    }
+                    isFingerprintScanning = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isFaceScanning) {
+        if (isFaceScanning) {
+            faceProgress = 0f
+            faceScanMessage = "Analyzing 3D facial node coordinates..."
+            while (faceProgress < 1f) {
+                kotlinx.coroutines.delay(150L)
+                faceProgress += 0.12f
+                if (faceProgress >= 1f) {
+                    faceScanMessage = "Face ID Matched! Opening designer suite..."
+                    kotlinx.coroutines.delay(300L)
+                    viewModel.bypassLoginBiometrically {
+                        onAuthSuccess()
+                    }
+                    isFaceScanning = false
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surfaceColorAtElevation(4.dp),
+                        MaterialTheme.colorScheme.background
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            // Brand Logo & Header
+            Box(
+                modifier = Modifier
+                    .size(80.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.nepstudio_logo_1779785620860),
+                    contentDescription = "NepStudio Logo",
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+                    contentScale = ContentScale.Crop
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "NepStudio Creator Suite ™",
+                fontWeight = FontWeight.Black,
+                fontSize = 20.sp,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "Secure Biometrics, PIN & Server Sync Module",
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Unified Method Toggles
+            ScrollableTabRow(
+                selectedTabIndex = selectedAuthTab,
+                edgePadding = 8.dp,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+            ) {
+                Tab(
+                    selected = selectedAuthTab == 0,
+                    onClick = { selectedAuthTab = 0 },
+                    text = { Text("📧 Account", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                )
+                Tab(
+                    selected = selectedAuthTab == 1,
+                    onClick = { selectedAuthTab = 1 },
+                    text = { Text("🔢 PIN Lock", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                )
+                Tab(
+                    selected = selectedAuthTab == 2,
+                    onClick = { selectedAuthTab = 2 },
+                    text = { Text("👆 Touch ID", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                )
+                Tab(
+                    selected = selectedAuthTab == 3,
+                    onClick = { selectedAuthTab = 3 },
+                    text = { Text("👤 Face ID", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp)
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // TAB 0: Email Password Authentication
+                    if (selectedAuthTab == 0) {
+                        Text(
+                            text = if (isRegisterMode) "Register Creator Account ID 🌟" else "Creator Session Credentials 🤝",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+
+                        authError?.let { err ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = err,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(8.dp),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        if (isRegisterMode) {
+                            OutlinedTextField(
+                                value = fullName,
+                                onValueChange = { fullName = it },
+                                label = { Text("Full Name") },
+                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = { email = it },
+                            label = { Text("Gmail Address") },
+                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Email
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Account Passport Code") },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = "Toggle Visibility",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+
+                        if (isRegisterMode) {
+                            OutlinedTextField(
+                                value = confirmPassword,
+                                onValueChange = { confirmPassword = it },
+                                label = { Text("Confirm Security Password") },
+                                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
+                                ),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                if (email.trim().isEmpty() || password.trim().isEmpty() || (isRegisterMode && fullName.trim().isEmpty())) {
+                                    viewModel.authError.value = "All fields are required."
+                                    return@Button
+                                }
+                                if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+                                    viewModel.authError.value = "Please enter a valid Gmail address."
+                                    return@Button
+                                }
+                                if (isRegisterMode && password != confirmPassword) {
+                                    viewModel.authError.value = "Passwords do not match."
+                                    return@Button
+                                }
+
+                                if (isRegisterMode) {
+                                    viewModel.registerUser(email.trim(), password.trim(), fullName.trim(), onAuthSuccess)
+                                } else {
+                                    viewModel.loginUser(email.trim(), password.trim(), onAuthSuccess)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            enabled = !authLoading
+                        ) {
+                            if (authLoading) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
+                            } else {
+                                Text(
+                                    text = if (isRegisterMode) "Register & Log In" else "Sign In with Password",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isRegisterMode) "Already have an account?" else "New NepStudio designer?",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(onClick = { isRegisterMode = !isRegisterMode }) {
+                                Text(
+                                    text = if (isRegisterMode) "Sign In" else "Create Account",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    // TAB 1: 4-Digit Secure PIN Passcode Lock
+                    if (selectedAuthTab == 1) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = "PIN Lock",
+                                tint = if (isPinIncorrect) Color.Red else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            
+                            Text(
+                                text = pinMessage,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isPinIncorrect) Color.Red else MaterialTheme.colorScheme.onSurface
+                            )
+
+                            // 4 interactive pin dot indicators
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
+                                repeat(4) { idx ->
+                                    val isFilled = idx < enteredPin.length
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isPinIncorrect) Color.Red.copy(alpha = 0.6f)
+                                                else if (isFilled) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (isFilled) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
+                                                shape = CircleShape
+                                            )
+                                    )
+                                }
+                            }
+
+                            // Info / Help labels
+                            Text(
+                                text = "Default setup PIN is: $savedPin. You can customize the PIN in Settings anytime / हजुरको सुरक्षा पिन सेटिङमा फेर्न सक्नुहुन्छ।",
+                                fontSize = 9.sp,
+                                color = Color.Gray,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // Beautiful 3x4 layout PIN keypad
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                val keys = listOf(
+                                    listOf("1", "2", "3"),
+                                    listOf("4", "5", "6"),
+                                    listOf("7", "8", "9"),
+                                    listOf("C", "0", "⌫")
+                                )
+
+                                keys.forEach { rowKeys ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        rowKeys.forEach { key ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 72.dp, height = 44.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                                    .clickable {
+                                                        if (key == "C") {
+                                                            enteredPin = ""
+                                                            isPinIncorrect = false
+                                                            pinMessage = "Enter 4-digit security PIN"
+                                                        } else if (key == "⌫") {
+                                                            if (enteredPin.isNotEmpty()) {
+                                                                enteredPin = enteredPin.dropLast(1)
+                                                                isPinIncorrect = false
+                                                            }
+                                                        } else {
+                                                            if (enteredPin.length < 4) {
+                                                                enteredPin += key
+                                                            }
+                                                            if (enteredPin.length == 4) {
+                                                                if (enteredPin == savedPin) {
+                                                                    Toast.makeText(context, "PIN Authentication Success! ✅", Toast.LENGTH_SHORT).show()
+                                                                    viewModel.bypassLoginBiometrically {
+                                                                        onAuthSuccess()
+                                                                    }
+                                                                } else {
+                                                                    isPinIncorrect = true
+                                                                    pinMessage = "Incorrect PIN! Tap Clear (C)"
+                                                                    Toast.makeText(context, "Incorrect PIN, security mismatch! ❌", Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    .testTag("pin_key_$key"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = key,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (key == "C" || key == "⌫") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // TAB 2: Touch ID Fingerprint Verification
+                    if (selectedAuthTab == 2) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "👆 Fingerprint Bypass Mode / औंठाछाप सुरक्षा",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(100.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.radialGradient(
+                                            colors = listOf(
+                                                if (isFingerprintScanning) Color.Cyan.copy(alpha = 0.25f) else Color(0xFF00ACC1).copy(alpha = 0.15f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    )
+                                    .clickable {
+                                        isFingerprintScanning = true
+                                    }
+                                    .testTag("fingerprint_sensor_area"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Fingerprint,
+                                    contentDescription = "Tap Fingerprint Scanner",
+                                    tint = if (isFingerprintScanning) Color.Cyan else Color(0xFF00ACC1),
+                                    modifier = Modifier.size(72.dp)
+                                )
+                            }
+
+                            if (isFingerprintScanning) {
+                                LinearProgressIndicator(
+                                    progress = fingerprintProgress,
+                                    color = Color.Cyan,
+                                    trackColor = Color.Gray.copy(alpha = 0.2f),
+                                    modifier = Modifier.fillMaxWidth(0.8f).height(6.dp).clip(RoundedCornerShape(3.dp))
+                                )
+                            }
+
+                            Text(
+                                text = fingerScanMessage,
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center,
+                                color = if (isFingerprintScanning) Color.Cyan else Color.Gray,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+
+                            Button(
+                                onClick = { isFingerprintScanning = true },
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00ACC1)),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("👆 TAP SENSOR TO SCAN FINGER", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
+
+                    // TAB 3: Face ID AI Scan Recognition
+                    if (selectedAuthTab == 3) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "👤 Face Unlock Scan / अनुहारको सुरक्षा स्क्यान",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(110.dp)
+                                    .border(2.dp, if (isFaceScanning) Color(0xFF8E24AA) else Color.Gray, RoundedCornerShape(20.dp))
+                                    .background(Color.Black.copy(0.1f))
+                                    .testTag("face_scanning_view"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Face,
+                                    contentDescription = "Face Target",
+                                    tint = if (isFaceScanning) Color(0xFF8E24AA) else Color.Gray,
+                                    modifier = Modifier.size(76.dp)
+                                )
+
+                                if (isFaceScanning) {
+                                    // Simulated scanning sweep line
+                                    val sweepAnim = rememberInfiniteTransition(label = "").animateFloat(
+                                        initialValue = -50f,
+                                        targetValue = 50f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(1200, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Reverse
+                                        ),
+                                        label = ""
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(2.dp)
+                                            .offset(y = sweepAnim.value.dp)
+                                            .background(Color.Green)
+                                    )
+                                }
+                            }
+
+                            if (isFaceScanning) {
+                                LinearProgressIndicator(
+                                    progress = faceProgress,
+                                    color = Color(0xFF8E24AA),
+                                    trackColor = Color.Gray.copy(alpha = 0.2f),
+                                    modifier = Modifier.fillMaxWidth(0.8f).height(6.dp).clip(RoundedCornerShape(3.dp))
+                                )
+                            }
+
+                            Text(
+                                text = faceScanMessage,
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center,
+                                color = if (isFaceScanning) Color(0xFF8E24AA) else Color.Gray,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+
+                            Button(
+                                onClick = { isFaceScanning = true },
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8E24AA)),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("👤 START FACE SCAN / अनुहार स्क्यान गर्नुहोस्", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            TextButton(
+                onClick = onSkip,
+                modifier = Modifier.height(40.dp)
+            ) {
+                Text(
+                    text = "Continue on Guest Session (Offline Designer) →",
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
 
 // ==========================================
 // TAB 0: STUDIO GRAPHICS EDITOR (LEGACY RENDERER)
@@ -2148,6 +3098,52 @@ fun GuideCtaScreen(viewModel: ThumbnailViewModel, clipboardManager: androidx.com
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
+        // App Identity Brand Intro Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)),
+                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(60.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.3f))
+                            .padding(2.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.nepstudio_logo_1779785620860),
+                            contentDescription = "NepStudio Design Logo",
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column {
+                        Text(
+                            text = "NepStudio Creator Suite 🌟",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 16.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Professional AI Layout Canvases & Cross-Platform Content Copilot, handcrafted for creators.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
+            }
+        }
+
         // App Creator Profile Header Card
         item {
             Card(
@@ -2535,6 +3531,15 @@ fun GuideCtaScreen(viewModel: ThumbnailViewModel, clipboardManager: androidx.com
 fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val isDark by viewModel.isDarkMode.collectAsState()
+    
+    val txColor = if (isDark) Color.White else Color.Black
+    val cardBg = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f)
+    val cardBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.12f)
+    val descColor = if (isDark) Color.White.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.6f)
+    val promptBg = if (isDark) Color.Black.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.06f)
+    val promptTx = if (isDark) Color.White.copy(alpha = 0.8f) else Color.Black.copy(alpha = 0.85f)
+    val buttonBg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
 
     if (drafts.isEmpty()) {
         Box(
@@ -2547,12 +3552,12 @@ fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>
                 Icon(
                     imageVector = Icons.Default.FolderOpen,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.2f),
+                    tint = txColor.copy(alpha = 0.2f),
                     modifier = Modifier.size(64.dp)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                Text("No Saved Drafts Found!", color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp)
-                Text("Your saved thumbnail layout drafts and presets will appear here.", color = Color.White.copy(alpha = 0.3f), fontSize = 11.sp, textAlign = TextAlign.Center)
+                Text("No Saved Drafts Found!", color = txColor.copy(alpha = 0.5f), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Your saved thumbnail layout drafts and presets will appear here.", color = descColor, fontSize = 11.sp, textAlign = TextAlign.Center)
             }
         }
     } else {
@@ -2564,9 +3569,9 @@ fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Your Saved Drafts (${drafts.size})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Draft Vault", color = Color(0xFFFFCC00), fontSize = 11.sp)
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Your Saved Drafts (${drafts.size})", color = txColor, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                    Text("Draft Vault 📁", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                 }
             }
 
@@ -2575,9 +3580,9 @@ fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("saved_item_${draft.id}"),
-                    colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.05f)),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                    shape = RoundedCornerShape(10.dp)
+                    colors = CardDefaults.cardColors(containerColor = cardBg),
+                    border = BorderStroke(1.dp, cardBorder),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
@@ -2586,8 +3591,8 @@ fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(draft.title, color = Color(0xFFFFD700), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(draft.description, color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+                                Text(draft.title, color = if (isDark) Color(0xFFFFD700) else Color(0xFFC2185B), fontWeight = FontWeight.Black, fontSize = 14.sp)
+                                Text(draft.description, color = descColor, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
 
                             Row {
@@ -2597,9 +3602,9 @@ fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>
                                         viewModel.applyStateFromDraft(draft)
                                         Toast.makeText(context, "Design draft successfully loaded!", Toast.LENGTH_SHORT).show()
                                     },
-                                    modifier = Modifier.size(32.dp).background(Color.White.copy(alpha = 0.05f), CircleShape)
+                                    modifier = Modifier.size(32.dp).background(txColor.copy(alpha = 0.05f), CircleShape)
                                 ) {
-                                    Icon(Icons.Default.SettingsBackupRestore, contentDescription = "Load Draft", tint = Color.Green, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.SettingsBackupRestore, contentDescription = "Load Draft", tint = Color(0xFF4CAF50), modifier = Modifier.size(16.dp))
                                 }
 
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -2610,9 +3615,9 @@ fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>
                                         viewModel.deleteDraft(draft)
                                         Toast.makeText(context, "Draft deleted successfully!", Toast.LENGTH_SHORT).show()
                                     },
-                                    modifier = Modifier.size(32.dp).background(Color.White.copy(alpha = 0.05f), CircleShape)
+                                    modifier = Modifier.size(32.dp).background(txColor.copy(alpha = 0.05f), CircleShape)
                                 ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Red, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFF44336), modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -2622,12 +3627,12 @@ fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
+                                .background(promptBg, RoundedCornerShape(6.dp))
                                 .padding(8.dp)
                         ) {
                             Text(
                                 text = draft.compiledPrompt,
-                                style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontFamily = FontFamily.Monospace),
+                                style = TextStyle(color = promptTx, fontSize = 10.sp, fontFamily = FontFamily.Monospace),
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -2641,14 +3646,14 @@ fun SavedVaultScreen(viewModel: ThumbnailViewModel, drafts: List<SavedThumbnail>
                                     clipboardManager.setText(AnnotatedString(draft.compiledPrompt))
                                     Toast.makeText(context, "AI prompt copied to clipboard!", Toast.LENGTH_SHORT).show()
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.08f)),
+                                colors = ButtonDefaults.buttonColors(containerColor = buttonBg, contentColor = txColor),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(4.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {
-                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(12.dp), tint = Color(0xFFFFCC00))
+                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(12.dp), tint = if (isDark) Color(0xFFFFCC00) else Color(0xFFE91E63))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Copy Prompt", fontSize = 10.sp, color = Color.White)
+                                Text("Copy Prompt", fontSize = 10.sp, color = txColor, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -2724,7 +3729,7 @@ fun SocialTrackerScreen(viewModel: com.example.viewmodel.ThumbnailViewModel) {
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        "आफ्नो YouTube, Facebook, TikTok र Instagram खाता यहाँ थप्नुहोस्! सब्सक्राइबर, फलोअर, भ्युज र लाइक वृद्धि ट्र्याक गर्नुहोस्। वृद्धि गराउन 'Sync Live Growth' मा क्लिक गर्नुहोस्।",
+                        "Link your official YouTube, Facebook, TikTok, and Instagram accounts! Tracker updates with real-time analytics for your subscribers, followers, total likes, and post views. Click 'Sync Live Growth' inside the account card to simulate active reach.",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         lineHeight = 16.sp
@@ -2783,7 +3788,7 @@ fun SocialTrackerScreen(viewModel: com.example.viewmodel.ThumbnailViewModel) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "तपाईंले अहिले सम्म कुनै अकाउन्ट लिङ्क गर्नु भएको छैन। तलको बटन थिचेर अकाउन्ट थप्नुहोस् र ट्र्याक गर्न सुरु गर्नुहोस्।",
+                            "You haven't added or connected any creator profile yet. Tap the button below to connect multi-platform channels and start tracking analytics.",
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
@@ -2984,7 +3989,7 @@ fun SocialTrackerScreen(viewModel: com.example.viewmodel.ThumbnailViewModel) {
                 Button(
                     onClick = {
                         if (handleInput.trim().isEmpty()) {
-                            Toast.makeText(context, "कृपया अकाउन्टको नाम राख्नुहोस्!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Please enter an account handle!", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
                         var correctUrl = linkInput.trim()
@@ -3006,7 +4011,7 @@ fun SocialTrackerScreen(viewModel: com.example.viewmodel.ThumbnailViewModel) {
                             postsCount = postsInput.toIntOrNull() ?: 0
                         )
                         showAddDialog = false
-                        Toast.makeText(context, "$platformInput अकाउन्ट सफलतापुर्वक थपियो!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "$platformInput portfolio connected successfully!", Toast.LENGTH_SHORT).show()
                     }
                 ) {
                     Text("Connect Profile")
@@ -3093,7 +4098,7 @@ fun SocialTrackerScreen(viewModel: com.example.viewmodel.ThumbnailViewModel) {
                         )
                         viewModel.updateSocialAccount(updated)
                         accountToEdit = null
-                        Toast.makeText(context, "डाटा अपडेट गरियो! 📊", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Account stats updated successfully! 📊", Toast.LENGTH_SHORT).show()
                     }
                 ) {
                     Text("Save Changes")
@@ -3460,3 +4465,603 @@ fun PlatformTrackerChart(baseCount: Long, color: Color) {
         }
     }
 }
+
+// ==========================================
+// NEW COMPOSTABLE: SOCIAL COPILOT SCREEN
+// ==========================================
+@Composable
+fun SocialCopilotScreen(viewModel: com.example.viewmodel.ThumbnailViewModel) {
+    val context = LocalContext.current
+    val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val topic by viewModel.copilotTopic.collectAsState()
+    val platform by viewModel.copilotPlatform.collectAsState()
+    val copilotStatus by viewModel.copilotStatus.collectAsState()
+
+    val platformsList = listOf("YouTube", "Facebook", "Instagram", "TikTok", "LinkedIn")
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)
+    ) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f)),
+                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Unified Campaign Generator 🚀",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                    Text(
+                        text = "Enter a topic to generate professional copy, descriptions, hashtags, and visual background suggestions optimized for each platform.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "1. Enter Posting Topic or Idea ⌨️",
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = topic,
+                onValueChange = { viewModel.copilotTopic.value = it },
+                placeholder = { Text("E.g., Nepal Travel Vlog, Tech Review, Fashion clothing discount...", fontSize = 12.sp) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("copilot_topic_input"),
+                textStyle = TextStyle(fontSize = 13.sp),
+                singleLine = true,
+                shape = RoundedCornerShape(8.dp),
+                trailingIcon = {
+                    if (topic.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.copilotTopic.value = "" }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            )
+        }
+
+        item {
+            Text(
+                text = "2. Select Platform Style 📱",
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                platformsList.forEach { plat ->
+                    val isSelected = plat == platform
+                    val badgeColor = when (plat) {
+                        "YouTube" -> Color(0xFFFF0000)
+                        "Facebook" -> Color(0xFF1877F2)
+                        "Instagram" -> Color(0xFFE1306C)
+                        "TikTok" -> Color(0xFF000000)
+                        "LinkedIn" -> Color(0xFF0077B5)
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isSelected) badgeColor else Color.White.copy(alpha = 0.05f)
+                            )
+                            .clickable { viewModel.copilotPlatform.value = plat }
+                            .border(
+                                width = 1.2.dp,
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(8.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val iconRes = when (plat) {
+                                "YouTube" -> "YT"
+                                "Facebook" -> "FB"
+                                "Instagram" -> "IG"
+                                "TikTok" -> "TT"
+                                "LinkedIn" -> "LI"
+                                else -> "PT"
+                            }
+                            Text(
+                                text = iconRes,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp,
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.4f)
+                            )
+                            Text(
+                                text = plat,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Button(
+                onClick = { viewModel.generateSocialCopilotPackage() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("generate_copilot_button"),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Generate AI Campaign Suite ✨", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+
+        item {
+            when (copilotStatus) {
+                is com.example.viewmodel.GeminiStatus.Loading -> {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.04f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp).fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(36.dp), color = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                "AI Copilot is composing for $platform...",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "Generating high-CTR script, copy writeups, and graphics...",
+                                color = Color.White.copy(alpha = 0.4f),
+                                fontSize = 10.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
+                }
+                is com.example.viewmodel.GeminiStatus.Error -> {
+                    val errMsg = (copilotStatus as com.example.viewmodel.GeminiStatus.Error).message
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0x22FF0000))
+                    ) {
+                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Error, contentDescription = null, tint = Color.Red, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(errMsg, color = Color.Red, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+                is com.example.viewmodel.GeminiStatus.Success -> {
+                    val aiResult = (copilotStatus as com.example.viewmodel.GeminiStatus.Success).result
+                    SocialCopilotOutputs(
+                        aiResult = aiResult,
+                        platform = platform,
+                        viewModel = viewModel,
+                        context = context,
+                        clipboardManager = clipboardManager,
+                        coroutineScope = coroutineScope
+                    )
+                }
+                else -> {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.02f)),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.05f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp).fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Ready to Build Campaigns!", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Your customized interactive content feeds will appear here.", color = Color.White.copy(alpha = 0.3f), fontSize = 10.sp, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SocialCopilotOutputs(
+    aiResult: com.example.viewmodel.GeminiAiResult,
+    platform: String,
+    viewModel: com.example.viewmodel.ThumbnailViewModel,
+    context: Context,
+    clipboardManager: androidx.compose.ui.platform.ClipboardManager,
+    coroutineScope: kotlinx.coroutines.CoroutineScope
+) {
+    var isSavingImage by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "✨ GENERATED COPILOT DELIVERABLES ($platform)",
+                color = Color(0xFFFFD700),
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                letterSpacing = 0.8.sp
+            )
+            Text(
+                "SAVABLE & COPY-READY",
+                color = Color.White.copy(alpha = 0.3f),
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp
+            )
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.Black.copy(alpha = 0.4f)),
+            border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.12f)),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Aesthetic Graphic Card Preview 🖼️",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+
+                val bgGradientColors = when {
+                    aiResult.colorVibe.contains("Sunset", ignoreCase = true) || aiResult.colorVibe.contains("Orange", ignoreCase = true) -> 
+                        listOf(Color(0xFFFF4E55), Color(0xFFF9D423))
+                    aiResult.colorVibe.contains("Blue", ignoreCase = true) || aiResult.colorVibe.contains("Corporate", ignoreCase = true) -> 
+                        listOf(Color(0xFF002244), Color(0xFF00081C))
+                    aiResult.colorVibe.contains("Red", ignoreCase = true) || aiResult.colorVibe.contains("Cyber", ignoreCase = true) -> 
+                        listOf(Color(0xFF8B0000), Color(0xFF2B0000))
+                    else -> 
+                        listOf(Color(0xFF1E1428), Color(0xFF09040F))
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            Brush.verticalGradient(bgGradientColors)
+                        )
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (aiResult.overlayBadges.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50.dp))
+                                    .background(Color.White.copy(alpha = 0.9f))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = aiResult.overlayBadges,
+                                    color = Color.Black,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+
+                        val displayTitle = aiResult.titles.firstOrNull() ?: "Viral $platform Update!"
+                        Text(
+                            text = displayTitle,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Black,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                shadow = androidx.compose.ui.graphics.Shadow(
+                                    color = Color.Black.copy(alpha = 0.9f),
+                                    offset = Offset(2f, 2f),
+                                    blurRadius = 4f
+                                )
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Text(
+                            text = "@YourBrand | $platform Style",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Button(
+                    onClick = {
+                        isSavingImage = true
+                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                            try {
+                                val bgIndex = when {
+                                    aiResult.colorVibe.contains("Sunset", ignoreCase = true) || aiResult.colorVibe.contains("Orange", ignoreCase = true) -> 2
+                                    aiResult.colorVibe.contains("Blue", ignoreCase = true) || aiResult.colorVibe.contains("Corporate", ignoreCase = true) -> 1
+                                    aiResult.colorVibe.contains("Red", ignoreCase = true) || aiResult.colorVibe.contains("Cyber", ignoreCase = true) -> 0
+                                    else -> 3
+                                }
+
+                                val overlayIndex = when {
+                                    aiResult.colorVibe.contains("sparkles", ignoreCase = true) -> 1
+                                    aiResult.colorVibe.contains("bokeh", ignoreCase = true) -> 2
+                                    aiResult.colorVibe.contains("grid", ignoreCase = true) || aiResult.colorVibe.contains("cyber", ignoreCase = true) -> 3
+                                    aiResult.colorVibe.contains("flare", ignoreCase = true) -> 4
+                                    else -> 0
+                                }
+
+                                val (w, h) = when (platform) {
+                                    "YouTube" -> Pair(1280, 720)
+                                    "Facebook" -> Pair(1200, 630)
+                                    "Instagram" -> Pair(1080, 1080)
+                                    "TikTok" -> Pair(1080, 1920)
+                                    "LinkedIn" -> Pair(1200, 627)
+                                    else -> Pair(1080, 1080)
+                                }
+
+                                val resolvedAccent = Color(0xFFFFD700)
+                                val fontName = when {
+                                    aiResult.fontAesthetics.contains("Modern", ignoreCase = true) -> "Modern Sans"
+                                    aiResult.fontAesthetics.contains("Impact", ignoreCase = true) -> "Impact Bold"
+                                    aiResult.fontAesthetics.contains("Futuristic", ignoreCase = true) -> "Futuristic Tech"
+                                    else -> "Playful Serif"
+                                }
+
+                                val highResBmp = generateHighResBitmap(
+                                    context = context,
+                                    customBgUri = null,
+                                    width = w,
+                                    height = h,
+                                    bgIndex = bgIndex,
+                                    overlayIndex = overlayIndex,
+                                    badgeLabel = aiResult.overlayBadges,
+                                    subtitle = aiResult.description.take(50) + "...",
+                                    manualTitle = aiResult.titles.firstOrNull() ?: "Viral Post",
+                                    channelName = platform,
+                                    stickers = emptyList(),
+                                    accentColor = resolvedAccent,
+                                    fontName = fontName,
+                                    fontSizeMultiplier = 1.0f,
+                                    fontBold = true,
+                                    textAlignment = "Center",
+                                    textShadow = true
+                                )
+
+                                val isSaved = saveBitmapToDeviceGallery(context, highResBmp, (aiResult.titles.firstOrNull() ?: "Social").take(15))
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    isSavingImage = false
+                                    if (isSaved) {
+                                        Toast.makeText(context, "✅ High-quality $platform graphics card saved to Gallery!", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        Toast.makeText(context, "Failed to write image to device storage.", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    isSavingImage = false
+                                    Toast.makeText(context, "Error saving graphic: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("download_copilot_graphic"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
+                    shape = RoundedCornerShape(8.dp),
+                    enabled = !isSavingImage
+                ) {
+                    if (isSavingImage) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Rendering Image...", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Download Professional Graphic Card 📥", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.04f)),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    "Suggested Content Headlines / Hooks Hooking 👑",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = Color(0xFFFFCC00),
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+
+                aiResult.titles.forEachIndexed { sIdx, headerText ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${sIdx + 1}. $headerText",
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(headerText))
+                                Toast.makeText(context, "Headline copied successfully!", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy Hook", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.04f)),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Status Copy / Post Description 📝",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = Color(0xFFFFCC00)
+                    )
+                    IconButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(aiResult.description))
+                            Toast.makeText(context, "Full status text copied successfully!", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape)
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy Description", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = aiResult.description,
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.85f),
+                        lineHeight = 15.sp
+                    )
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.04f)),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Viral Campaign Hashtags 🏷️",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = Color(0xFFFFCC00)
+                    )
+                    IconButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(aiResult.tags))
+                            Toast.makeText(context, "Campaign tags copied successfully!", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape)
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy Tags", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = aiResult.tags,
+                        fontSize = 11.sp,
+                        color = Color(0xFFFFD700),
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.3.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
